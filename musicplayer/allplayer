@@ -1,0 +1,63 @@
+#!/usr/bin/env python3.10
+# -*- coding: utf-8 -*-
+"""Запуск / Launch:  allplayer [файлы, папки, образы / files, folders, images]
+          allplayer --check     какие компоненты найдены / which components are found
+          allplayer --compare файл.mp3   сравнить звук с mpg123 / compare the sound with mpg123
+          allplayer --wind 20   проба другой скорости промотки / try another wind speed
+          allplayer --watchdog  записывать в ~/allplayer-hang.log, где виснет интерфейс / log UI hangs
+          allplayer --selftest  самопроверка интерфейса, отчёт selftest.zip / interface self-test
+"""
+import os
+import sys
+
+# работает и через ссылку (~/.local/bin/allplayer): пакет mplayer лежит рядом с настоящим файлом
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+if sys.version_info[0] < 3:      # запущено через Python 2: перезапуск в Python 3
+    try:
+        os.execvp("python3", ["python3"] + sys.argv)
+    except OSError:
+        sys.exit("Нужен Python 3 / Python 3 is required: python3 allplayer")
+
+if __name__ == "__main__":
+    from mplayer import tools
+    tools.load_config()
+    if sys.argv[1:2] == ["--selftest"]:
+        from mplayer import selftest
+        selftest.run(sys.argv[2] if len(sys.argv) > 2 else None)
+    elif "--check" in sys.argv:
+        print(tools.report())
+    elif sys.argv[1:2] == ["--compare"] and len(sys.argv) == 3:
+        from mplayer import compare, library
+        try:
+            print(compare.report(sys.argv[2]))
+        except library.ERRORS as e:
+            sys.exit("Ошибка: {}".format(e))
+    elif sys.argv[1:2] == ["--records"] and len(sys.argv) == 4:
+        import wave
+        from mplayer import compare
+        try:
+            print(compare.records_report(sys.argv[2], sys.argv[3]))
+        except (tools.PlayerError, OSError, EOFError, wave.Error) as e:
+            sys.exit("Ошибка: {}".format(e))
+    else:
+        try:
+            from mplayer import gui
+        except ImportError as e:
+            sys.exit("Не удалось загрузить интерфейс ({}). "
+                     "Установите: pip install PySide6".format(e))
+        arguments, wind = sys.argv[1:], None
+        if "--watchdog" in arguments:
+            arguments.remove("--watchdog")
+            from mplayer import watchdog
+            watchdog.start()
+        if "--wind" in arguments:
+            at = arguments.index("--wind")
+            try:
+                wind = float(arguments[at + 1])
+                if not 0 < wind <= 1000:
+                    raise ValueError
+            except (IndexError, ValueError):
+                sys.exit("После --wind нужно число больше нуля, например: --wind 20")
+            del arguments[at:at + 2]
+        sys.exit(gui.main(arguments, wind))
